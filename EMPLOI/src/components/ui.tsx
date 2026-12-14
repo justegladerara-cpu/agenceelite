@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence, motion, animate } from 'framer-motion'
 import { X } from 'lucide-react'
 
@@ -43,7 +44,8 @@ export function Fenetre({ ouverte, onFermer, titre, children, pied, large }: {
     document.body.style.overflow = 'hidden'
     return () => { window.removeEventListener('keydown', f); document.body.style.overflow = '' }
   }, [ouverte, onFermer])
-  return (
+  // Rendu à la racine de la page : une fenêtre ouverte depuis un panneau reste bien au-dessus de tout.
+  return createPortal(
     <AnimatePresence>
       {ouverte && (
         <motion.div className="fixed inset-0 z-50 flex items-end md:items-center justify-center p-0 md:p-6"
@@ -62,7 +64,8 @@ export function Fenetre({ ouverte, onFermer, titre, children, pied, large }: {
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   )
 }
 

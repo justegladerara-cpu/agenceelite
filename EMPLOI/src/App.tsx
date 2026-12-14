@@ -20,6 +20,8 @@ const LEGAUX = ['/cgu', '/confidentialite', '/conditions-recruteurs', '/reglemen
 const EspaceCandidat = lazy(() => import('./pages/candidat/EspaceCandidat'))
 const EspaceEntreprise = lazy(() => import('./pages/entreprise/EspaceEntreprise'))
 const Admin = lazy(() => import('./pages/admin/Admin'))
+const Bienvenue = lazy(() => import('./pages/candidat/Bienvenue'))
+const PresentationClient = lazy(() => import('./pages/PresentationClient'))
 
 /** Page réservée à un rôle : sinon, connexion ou retour à l'accueil. */
 function Reserve({ role, children }: { role: Role; children: ReactNode }) {
@@ -55,6 +57,8 @@ export default function App() {
           <Route path="/mot-de-passe" element={<NouveauMotDePasse />} />
           {LEGAUX.map((c) => <Route key={c} path={c} element={<Suspense fallback={<Chargement />}><Legal /></Suspense>} />)}
           <Route path="/espace" element={<Reserve role="candidat"><EspaceCandidat /></Reserve>} />
+          <Route path="/bienvenue" element={<Reserve role="candidat"><Bienvenue /></Reserve>} />
+          <Route path="/presentation/:jeton" element={<Suspense fallback={<Chargement />}><PresentationClient /></Suspense>} />
           <Route path="/espace-entreprise" element={<Reserve role="entreprise"><EspaceEntreprise /></Reserve>} />
           <Route path="/admin" element={<Reserve role="admin"><Admin /></Reserve>} />
           <Route path="*" element={<Introuvable />} />
