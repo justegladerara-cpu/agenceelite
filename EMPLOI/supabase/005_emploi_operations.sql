@@ -1154,16 +1154,16 @@ begin
   ), pres as (
     select pr.* from public.emploi_presentations pr
     where pr.candidat_id in (select user_id from cands) and (p_entreprise is null or pr.entreprise_id = p_entreprise)
-  ), etape_jalons as (
+  ), etape_jalons as (  -- jalon atteint = l’étape elle-même OU une étape plus loin (un candidat présenté a forcément été validé)
     select a.candidat_id,
-      min(a.le) filter (where a.etape in ('tests_termines', 'preselectionne', 'entretien_a_programmer', 'entretien_effectue', 'valide')) evalue,
-      min(a.le) filter (where a.etape = 'preselectionne') preselectionne,
-      min(a.le) filter (where a.etape = 'valide') valide,
-      min(a.le) filter (where a.etape = 'presente_client') presente,
-      min(a.le) filter (where a.etape = 'accepte_client') accepte,
-      min(a.le) filter (where a.etape = 'recrutement_confirme') recrute,
-      min(a.le) filter (where a.etape = 'integre') integre
-    from atteint a group by 1
+      min(a.le) filter (where e.ordre >= (select ordre from public.emploi_etapes where code = 'tests_termines') and a.etape <> 'cloture') evalue,
+      min(a.le) filter (where e.ordre >= (select ordre from public.emploi_etapes where code = 'preselectionne') and a.etape <> 'cloture') preselectionne,
+      min(a.le) filter (where e.ordre >= (select ordre from public.emploi_etapes where code = 'valide') and a.etape <> 'cloture') valide,
+      min(a.le) filter (where e.ordre >= (select ordre from public.emploi_etapes where code = 'presente_client') and a.etape <> 'cloture') presente,
+      min(a.le) filter (where e.ordre >= (select ordre from public.emploi_etapes where code = 'accepte_client') and a.etape not in ('refuse_client', 'cloture')) accepte,
+      min(a.le) filter (where e.ordre >= (select ordre from public.emploi_etapes where code = 'recrutement_confirme') and a.etape <> 'cloture') recrute,
+      min(a.le) filter (where e.ordre >= (select ordre from public.emploi_etapes where code = 'integre') and a.etape <> 'cloture') integre
+    from atteint a join public.emploi_etapes e on e.code = a.etape group by 1
   )
   select jsonb_build_object(
     'indicateurs', jsonb_build_object(

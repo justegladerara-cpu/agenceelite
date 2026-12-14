@@ -20,6 +20,7 @@ export default function Bienvenue() {
   const [cv, setCv] = useState<string | null>(null)
   const [pret, setPret] = useState(false)
   const [envoi, setEnvoi] = useState(false)
+  useEffect(() => { window.scrollTo({ top: 0 }) }, [etape])
 
   // Préremplissage : ce que l'on sait déjà, et l'offre à laquelle la personne veut postuler.
   useEffect(() => {

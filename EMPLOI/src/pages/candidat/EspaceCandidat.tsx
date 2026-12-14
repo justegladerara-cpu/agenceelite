@@ -265,11 +265,12 @@ function MonSuivi({ aller, badges }: { aller: (o: OngletCandidat) => void; badge
               {PHASES_CANDIDAT.map(([k, l], i) => (
                 <li key={k} className="text-center">
                   <div className={`h-2 rounded-full ${i <= idx ? 'bg-rouge-500' : 'bg-slate-200'}`} />
-                  <div className={`mt-1.5 text-[11px] leading-tight ${i === idx ? 'font-bold text-encre-900' : 'text-slate-500'}`}>{l}</div>
+                  <div className={`mt-1.5 hidden text-[11px] leading-tight sm:block ${i === idx ? 'font-bold text-encre-900' : 'text-slate-500'}`}>{l}</div>
                 </li>
               ))}
             </ol>
           )}
+          {p.phase !== 'clos' && idx >= 0 && <p className="mt-2 text-xs text-slate-500 sm:hidden">Partie {idx + 1} sur {PHASES_CANDIDAT.length} : <b className="text-encre-900">{PHASES_CANDIDAT[idx][1]}</b></p>}
         </div>
         <div className="carte p-6">
           <h2 className="font-bold text-encre-800 mb-3">À faire maintenant</h2>

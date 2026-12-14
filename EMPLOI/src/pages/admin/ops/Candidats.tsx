@@ -1,6 +1,6 @@
 // Liste des candidats : filtres, sélection, actions en masse, vue en colonnes par phase.
 import { useMemo, useState } from 'react'
-import { AlertTriangle, ArrowRightLeft, CalendarClock, Columns3, Download, FileStack, FileText, FolderOpen, List, MessageCircle, Search, Send, Star, UserCheck, Users } from 'lucide-react'
+import { AlertTriangle, ArrowRightLeft, CalendarClock, Columns3, Download, FileStack, FileText, FolderOpen, List, MessageCircle, Search, Send, SlidersHorizontal, Star, UserCheck, Users } from 'lucide-react'
 import { Pastille, Vide } from '../../../components/ui'
 import { METIERS, PAYS, dateCourte } from '../../../lib/donnees'
 import { PHASES, enRetard, exporterCsv, joursDepuis, useOps, type CandidatOps } from './donnees'
@@ -57,6 +57,7 @@ export default function Candidats({ filtresInitiaux = {} }: { filtresInitiaux?: 
     'Moyenne tests': c.moyenne_tests, 'Profil rempli (%)': c.completion, CV: c.cv_chemin ? 'oui' : 'non', Responsable: ops.responsable(c.responsable_id)?.nom, 'Inscrit le': dateCourte(c.inscrit_le),
   })))
 
+  const [filtresOuverts, setFiltresOuverts] = useState(false)
   return (
     <div>
       <div className="carte p-3 mb-3 space-y-2">
@@ -71,7 +72,8 @@ export default function Candidats({ filtresInitiaux = {} }: { filtresInitiaux?: 
             <button onClick={() => setVue('colonnes')} className={`rounded-lg px-3 py-1.5 ${vue === 'colonnes' ? 'bg-white shadow-sm' : ''}`} aria-label="Vue en colonnes"><Columns3 size={17} /></button>
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <button onClick={() => setFiltresOuverts(!filtresOuverts)} className="btn-clair w-full py-1.5 text-sm md:hidden"><SlidersHorizontal size={14} />{filtresOuverts ? 'Cacher les filtres' : `Filtres${nbFiltres ? ` (${nbFiltres})` : ''}`}</button>
+        <div className={`${filtresOuverts ? 'flex' : 'hidden'} flex-wrap gap-2 md:flex`}>
           <select className="champ w-auto py-1.5 text-sm" value={f.etape ?? ''} onChange={(e) => setF({ ...f, etape: e.target.value || undefined, phase: undefined })} aria-label="Étape"><option value="">Toutes les étapes</option><OptionsEtapes /></select>
           <select className="champ w-auto py-1.5 text-sm" value={f.campagne ?? ''} onChange={(e) => setF({ ...f, campagne: e.target.value || undefined })} aria-label="Campagne"><option value="">Toutes les campagnes</option>{campagnes.map((c) => <option key={c.id} value={c.id}>{c.nom}</option>)}</select>
           <select className="champ w-auto py-1.5 text-sm" value={f.metier ?? ''} onChange={(e) => setF({ ...f, metier: e.target.value || undefined })} aria-label="Métier"><option value="">Tous les métiers</option>{METIERS.map((m) => <option key={m}>{m}</option>)}</select>
