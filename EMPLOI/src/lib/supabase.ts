@@ -16,7 +16,7 @@ export function messageErreur(e: unknown): string {
   const m = (e as { message?: string })?.message ?? String(e)
   if (/Invalid login credentials/i.test(m)) return 'E-mail ou mot de passe incorrect.'
   if (/Email not confirmed/i.test(m)) return "Votre e-mail n'est pas encore confirmé : ouvrez le lien reçu par e-mail."
-  if (/User already registered/i.test(m)) return 'Un compte existe déjà avec cet e-mail : connectez-vous.'
+  if (/User already registered|already been registered/i.test(m)) return 'Un compte existe déjà avec cet e-mail : connectez-vous, ou cliquez sur « Mot de passe oublié ».'
   if (/Password should be/i.test(m)) return 'Le mot de passe doit contenir au moins 6 caractères.'
   if (/rate limit/i.test(m)) return 'Trop de tentatives. Patientez quelques minutes puis réessayez.'
   if (/duplicate key.*candidatures/i.test(m)) return 'Vous avez déjà postulé à cette offre.'

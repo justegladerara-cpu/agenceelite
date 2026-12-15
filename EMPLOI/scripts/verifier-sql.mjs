@@ -31,6 +31,8 @@ await db.exec(lire('001_emploi_schema.sql')) .catch((e) => { if (!/already exist
 await db.exec(lire('002_emploi_tests.sql'))
 await db.exec(lire('004_emploi_points.sql'))
 await db.exec(lire('004_emploi_points.sql'))
+await db.exec(lire('005_emploi_operations.sql'))
+await db.exec(lire('005_emploi_operations.sql'))
 
 let ok = 0
 const verif = (cond, msg) => { if (!cond) { console.error('ÉCHEC :', msg); process.exit(1) } ok++; console.log('ok -', msg) }
@@ -135,5 +137,97 @@ await comme(CAND, `select name from storage.objects`) // les autres dossiers (no
 const qid = (await comme(ADMIN, `select public.emploi_admin_question('${test}', 'Nouvelle ?', array['a','b','c'], 2) as id`)).rows[0].id
 verif((await comme(ADMIN, `select * from public.emploi_admin_reponses('${test}')`)).rows.find((x) => x.question_id === qid).bonne === 2, "l'admin ajoute une question avec sa bonne réponse")
 verif(await echoue(CAND, `select public.emploi_admin_question('${test}', 'X', array['a','b'], 0)`), 'un candidat ne peut pas ajouter de question')
+
+// ─────────── Opérations de recrutement (005) ───────────
+const etapeDe = async (uid) => (await commeAdminSql(`select etape from public.emploi_candidats where user_id = '${uid}'`)).rows[0].etape
+verif(await etapeDe(CAND) === 'tests_termines', 'test terminé : le dossier passe tout seul à « Tests terminés »')
+verif((await commeAdminSql(`select count(*)::int n from public.emploi_taches where cle = 'examen:${CAND}' and statut = 'a_faire'`)).rows[0].n === 1, 'test terminé : une tâche « Examiner les tests » est créée')
+verif((await commeAdminSql(`select count(*)::int n from public.emploi_taches where cle = 'signal:${CAND}'`)).rows[0].n === 1, 'score au-dessus du seuil : le recruteur est prévenu')
+await comme(CAND, `update public.emploi_candidats set etape = 'valide', titre = 'Comptable' where user_id = '${CAND}'`)
+verif(await etapeDe(CAND) === 'tests_termines', 'un candidat ne peut pas changer lui-même son étape')
+verif(await echoue(CAND, `select public.emploi_changer_etape(array['${CAND}']::uuid[], 'valide')`), "seul l'admin change les étapes")
+verif(await echoue(CAND, 'select * from public.emploi_historique') || (await comme(CAND, 'select * from public.emploi_historique')).rows.length === 0, "le candidat ne lit pas l'historique interne")
+await comme(ADMIN, `select public.emploi_changer_etape(array['${CAND}']::uuid[], 'preselectionne', 'Très bon profil')`)
+const h = (await commeAdminSql(`select ancien, nouveau, par, commentaire from public.emploi_historique where candidat_id = '${CAND}' and type = 'etape' order by le desc limit 1`)).rows[0]
+verif(h.ancien === 'tests_termines' && h.nouveau === 'preselectionne' && h.par === ADMIN && h.commentaire === 'Très bon profil', 'changement d’étape historisé (ancien, nouveau, qui, commentaire)')
+verif((await commeAdminSql(`select count(*)::int n from public.emploi_taches where cle = 'entretien:${CAND}' and statut = 'a_faire'`)).rows[0].n === 1, 'présélection : tâche « Programmer l’entretien » créée')
+verif((await comme(CAND, 'select * from public.emploi_mon_parcours()')).rows[0].libelle === 'Profil présélectionné', 'le candidat voit son étape en mots simples')
+
+// Entretiens
+await comme(ADMIN, `select public.emploi_programmer_entretiens(array['${CAND}']::uuid[], now() + interval '3 days', 30, 30, 'presentiel', 'Bureau Pointe-Noire')`)
+verif(await etapeDe(CAND) === 'entretien_a_programmer' || await etapeDe(CAND) === 'preselectionne', 'entretien programmé : étape cohérente')
+verif((await commeAdminSql(`select statut from public.emploi_taches where cle = 'entretien:${CAND}'`)).rows[0].statut === 'faite', 'entretien programmé : la tâche « Programmer » est faite')
+verif((await commeAdminSql(`select count(*)::int n from public.emploi_taches where origine = 'rappel_entretien'`)).rows[0].n === 1, 'entretien programmé : rappel la veille au responsable')
+verif((await comme(CAND, `select * from public.emploi_messages`)).rows.length === 1, 'le candidat reçoit le message d’entretien dans son espace')
+await comme(ADMIN, `update public.emploi_entretiens set statut = 'fait', avis = 'favorable' where candidat_id = '${CAND}'`)
+verif(await etapeDe(CAND) === 'entretien_effectue', 'entretien fait : étape « Entretien effectué »')
+await comme(ADMIN, `select public.emploi_changer_etape(array['${CAND}']::uuid[], 'valide')`)
+
+// Entreprise cliente créée par Agence Elite, besoin, correspondances
+const cli = (await comme(ADMIN, `insert into public.emploi_entreprises (nom, secteur, statut) values ('Société ABC', 'Transport', 'validee') returning id`)).rows[0].id
+await comme(ADMIN, `insert into public.emploi_clients_fiches (entreprise_id, telephone, notes) values ('${cli}', '+242 06', 'Client exigeant')`)
+verif((await comme(null, `select id from public.emploi_entreprises where id = '${cli}'`)).rows.length === 0, "une entreprise cliente sans compte n'est pas visible du public")
+verif((await comme(ENT, `select * from public.emploi_clients_fiches`)).rows.length === 0, 'la fiche CRM est réservée à l’admin')
+verif(await echoue(ENT, `insert into public.emploi_entreprises (nom) values ('Pirate')`), "une entreprise ne peut pas créer d'autre entreprise")
+const bes = (await comme(ADMIN, `insert into public.emploi_besoins (entreprise_id, poste, metier, nombre, competences, ville, pays) values ('${cli}', 'Comptable', 'Comptabilité et finance', 2, array['SYSCOHADA'], 'Pointe-Noire', 'CG') returning id`)).rows[0].id
+const corr = (await comme(ADMIN, `select * from public.emploi_correspondances('${bes}')`)).rows
+verif(corr.length >= 1 && corr.find((x) => x.candidat_id === CAND)?.score > 0, 'la plateforme propose les candidats qui correspondent au besoin')
+verif(await echoue(CAND, `select * from public.emploi_correspondances('${bes}')`), 'la recherche de correspondances est réservée à l’admin')
+
+// Présentation au client (Awa a donné son accord à l'inscription, « Pirate » non)
+await commeAdminSql(`update public.emploi_candidats set consentement_rgpd = true where user_id = '${CAND}'`)
+const p1 = (await comme(ADMIN, `select public.emploi_presenter(array['${CAND}', '${CAND2}']::uuid[], '${cli}', '${bes}', null, 'Sérieuse', true) r`)).rows[0].r
+verif(p1.crees === 1 && p1.sans_accord.length === 1, 'un candidat sans accord pour être présenté est ignoré')
+verif(await etapeDe(CAND) === 'presente_client', 'présentation envoyée : étape « Présenté au client »')
+const p2 = (await comme(ADMIN, `select public.emploi_presenter(array['${CAND}']::uuid[], '${cli}', '${bes}') r`)).rows[0].r
+verif(p2.crees === 0 && p2.deja_presentes.length === 1, 'pas de double présentation au même client pour le même besoin')
+const jeton = (await commeAdminSql(`select jeton from public.emploi_presentations where entreprise_id = '${cli}'`)).rows[0].jeton
+const vue = (await comme(null, `select public.emploi_presentation_publique('${jeton}') d`)).rows[0].d
+verif(vue.nom === 'Awa' && vue.telephone === null && vue.email === null && !('cv_chemin' in vue), 'le lien client montre seulement les informations autorisées (pas de coordonnées)')
+verif(await etapeDe(CAND) === 'attente_decision', 'lien ouvert : présentation « consultée », candidat « En attente de décision »')
+verif(await echoue(null, `select public.emploi_presentation_publique(gen_random_uuid())`), 'un faux lien ne montre rien')
+await comme(null, `select public.emploi_repondre_presentation('${jeton}', 'acceptee', 'On le prend')`)
+verif(await etapeDe(CAND) === 'attente_documents', 'client accepte : dossier ouvert et documents demandés')
+const dos = (await commeAdminSql(`select id, entreprise_id, poste from public.emploi_dossiers where candidat_id = '${CAND}'`)).rows
+verif(dos.length === 1 && dos[0].poste === 'Comptable', 'client accepte : dossier administratif créé avec le poste')
+verif(await echoue(null, `select public.emploi_repondre_presentation('${jeton}', 'refusee')`), 'une réponse déjà donnée ne peut pas être changée par le lien')
+
+// Pièces
+const pieces = (await comme(CAND, `select id, type_code, statut from public.emploi_pieces`)).rows
+verif(pieces.length >= 5 && pieces.every((x) => x.statut === 'demandee'), 'le candidat voit les documents demandés')
+verif((await comme(CAND2, `select id from public.emploi_pieces`)).rows.length === 0, "un candidat ne voit pas les documents d'un autre")
+verif(await echoue(CAND2, `select public.emploi_deposer_piece('${pieces[0].id}', '${CAND2}/x.pdf', 'x.pdf')`), "impossible de déposer à la place d'un autre")
+for (const pc of pieces) await comme(CAND, `select public.emploi_deposer_piece('${pc.id}', '${CAND}/${pc.type_code}.pdf', '${pc.type_code}.pdf')`)
+await comme(ADMIN, `select public.emploi_verifier_piece('${pieces[0].id}', false, 'Illisible')`)
+verif((await comme(CAND, `select count(*)::int n from public.emploi_messages where sujet = 'Document à renvoyer'`)).rows[0].n === 1, 'document refusé : le candidat est prévenu')
+await comme(CAND, `select public.emploi_deposer_piece('${pieces[0].id}', '${CAND}/nouveau.pdf', 'nouveau.pdf')`)
+for (const pc of pieces) await comme(ADMIN, `select public.emploi_verifier_piece('${pc.id}', true)`)
+verif((await commeAdminSql(`select count(*)::int n from public.emploi_taches where cle = 'valider:${CAND}' and statut = 'a_faire'`)).rows[0].n === 1, 'toutes les pièces vérifiées : tâche « Valider le dossier »')
+await commeAdminSql(`insert into storage.objects (bucket_id, name) values ('emploi-pieces', '${CAND}/casier.pdf')`)
+verif((await comme(CAND2, `select name from storage.objects where bucket_id = 'emploi-pieces'`)).rows.length === 0, 'les pièces sont privées')
+
+// Dossier → intégration
+await comme(ADMIN, `update public.emploi_dossiers set statut = 'contrat_signe', date_prise_fonction = current_date + 7 where id = '${dos[0].id}'`)
+verif(await etapeDe(CAND) === 'recrutement_confirme', 'contrat signé : « Recrutement confirmé »')
+verif(await echoue(CAND, `update public.emploi_dossiers set statut = 'actif'`) || (await commeAdminSql(`select statut from public.emploi_dossiers`)).rows[0].statut === 'contrat_signe', 'le candidat ne touche pas à son dossier administratif')
+
+// Entreprise avec compte : présentations reçues
+await comme(ADMIN, `select public.emploi_presenter(array['${CAND}']::uuid[], '${ent.id}', null, null, null, true)`)
+const mes = (await comme(ENT, 'select * from public.emploi_mes_presentations()')).rows
+verif(mes.length === 1 && mes[0].donnees.nom === 'Awa', "l'entreprise voit les profils qu'on lui présente")
+verif((await comme(AUTRE, 'select * from public.emploi_mes_presentations()')).rows.length === 0, 'une autre personne ne voit rien')
+
+// Messages en masse, rapport
+verif((await comme(ADMIN, `select public.emploi_envoyer_message(array['${CAND}', '${CAND2}']::uuid[], 'whatsapp', 'Info', 'Bonjour') n`)).rows[0].n === 2, 'message envoyé à plusieurs candidats')
+const rap = (await comme(ADMIN, `select public.emploi_rapport(current_date - 30, current_date) r`)).rows[0].r
+verif(rap.indicateurs.inscrits >= 2 && rap.indicateurs.acceptes === 1 && rap.indicateurs.recrutes === 1 && rap.entonnoir.length === 7, `rapport : ${rap.indicateurs.inscrits} inscrits, ${rap.indicateurs.acceptes} accepté, ${rap.indicateurs.recrutes} recruté`)
+verif(await echoue(ENT, `select public.emploi_rapport(current_date - 30, current_date)`), 'le rapport est réservé à l’admin')
+const lst = (await comme(ADMIN, 'select * from public.emploi_admin_candidats()')).rows
+verif(lst.length >= 2 && lst.find((x) => x.id === CAND).nb_presentations === 2, 'liste recruteur complète (présentations, pièces, tests)')
+verif(await echoue(CAND, 'select * from public.emploi_admin_candidats()'), 'la liste recruteur est refusée aux candidats')
+// Automatisation désactivée : rien ne bouge tout seul
+await commeAdminSql(`update public.emploi_automatisations set actif = false where code = 'preselection'`)
+await comme(ADMIN, `select public.emploi_changer_etape(array['${CAND2}']::uuid[], 'preselectionne')`)
+verif((await commeAdminSql(`select count(*)::int n from public.emploi_taches where cle = 'entretien:${CAND2}'`)).rows[0].n === 0, 'une automatisation désactivée ne fait plus rien')
 
 console.log(`\n${ok} vérifications réussies.`)

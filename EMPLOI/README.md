@@ -31,8 +31,21 @@ Tables `emploi_…` dans une base Supabase, protégées par des règles d'accès
 - un candidat ne voit que ses propres données ; personne ne peut se donner le rôle d'administrateur ;
 - seules les personnes inscrites depuis la plateforme reçoivent un profil emploi : les autres applications de la même base ne sont pas touchées.
 
-Schéma : `supabase/001_emploi_schema.sql`, puis `supabase/002_emploi_tests.sql` (tests).
-Vérification complète (36 contrôles de sécurité et de parcours, dans une base en mémoire) : `npm run verifier-sql`.
+Schéma, dans l'ordre : `001_emploi_schema.sql`, `002_emploi_tests.sql` (tests), `003` (compatibilité CRM), `004` (points), puis **`005_emploi_operations.sql`** (gestion complète du recrutement, voir plus bas). Chaque fichier peut être relancé sans casser les données.
+Vérification complète (86 contrôles de sécurité et de parcours, dans une base en mémoire) : `npm run verifier-sql`.
+
+## Gestion du recrutement (migration 005)
+
+L'espace administrateur (`/admin`) devient un poste de pilotage complet, sans plateforme parallèle :
+
+- **Parcours en 23 étapes** (table `emploi_etapes`, modifiables dans Réglages) regroupées en 6 parties : inscription, évaluation, dossier, entreprise, recrutement, en poste. Chaque changement est inscrit dans `emploi_historique` (ancienne et nouvelle étape, date, qui, commentaire).
+- **Candidats** : filtres, vue en liste ou en colonnes, actions en groupe (présélectionner, changer d'étape, message WhatsApp/espace/e-mail, demander des documents, programmer des entretiens, présenter à un client, campagne, responsable, PDF, Excel).
+- **Entreprises clientes** : fiche complète, contacts, échanges, besoins en personnel, candidats qui correspondent (score sur 100 avec les raisons).
+- **Présentations** : lien privé pour le client (`/presentation/<jeton>`) avec réponse « Je le prends / Je veux un entretien / Pas retenu ». Seuls les candidats qui ont donné leur accord peuvent être présentés ; l'administrateur choisit ce que le client voit.
+- **Dossiers et intégration** : pièces demandées, déposées par le candidat (stockage `emploi-pieces`), vérifiées ; contrat, signature, date de prise de poste, période d'essai, suivis.
+- **Automatisations** (Réglages) : elles créent des tâches, des messages et des demandes de documents, mais ne prennent jamais une décision d'embauche.
+- **Rapports** : indicateurs, taux de passage, délais, résultats par recruteur, campagne et entreprise ; PDF et Excel (CSV).
+- **Candidat** : inscription en 4 informations, puis un assistant en 3 petites étapes (`/bienvenue`), que l'on peut passer et finir plus tard ; espace « Mon suivi », « Mes documents », « Messages ».
 
 **Premier administrateur** : créer un compte candidat sur le site, puis exécuter dans Supabase :
 

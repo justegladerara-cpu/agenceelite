@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Building2, MailCheck, UserRound } from 'lucide-react'
 import { useApp } from '../lib/contexte'
@@ -54,31 +54,50 @@ export function Connexion() {
   )
 }
 
+/** Pays deviné depuis le fuseau horaire du téléphone (modifiable). */
+const paysProbable = (): Pays => (Intl.DateTimeFormat().resolvedOptions().timeZone?.startsWith('Europe/') ? 'FR' : 'CG')
+const BROUILLON = 'elite-emploi-inscription'
+
 export function Inscription() {
   const { session, profil, toast } = useApp()
   const [params] = useSearchParams()
   const nav = useNavigate()
   const [type, setType] = useState<'candidat' | 'entreprise'>(params.get('type') === 'entreprise' ? 'entreprise' : 'candidat')
-  const [f, setF] = useState({ nom: '', email: '', telephone: '', pays: 'CG' as Pays, mdp: '' })
+  // Brouillon gardé sur l'appareil (sans le mot de passe) : rien n'est perdu si la personne quitte la page.
+  const [f, setF] = useState(() => {
+    const vide = { nom: '', email: '', telephone: '', pays: paysProbable(), mdp: '' }
+    try { return { ...vide, ...JSON.parse(localStorage.getItem(BROUILLON) ?? '{}'), mdp: '' } } catch { return vide }
+  })
+  const [voirMdp, setVoirMdp] = useState(false)
+  const [changerPays, setChangerPays] = useState(false)
   const [accord, setAccord] = useState(false)
   const [envoi, setEnvoi] = useState(false)
   const [aConfirmer, setAConfirmer] = useState(false)
+  const nouveau = useRef(false)
 
-  useEffect(() => { if (session && profil) nav(retourApres(profil.role, params.get('retour')), { replace: true }) }, [session, profil, nav, params])
+  useEffect(() => { try { const { mdp: _mdp, ...reste } = f; void _mdp; localStorage.setItem(BROUILLON, JSON.stringify(reste)) } catch { /* stockage indisponible */ } }, [f])
+  useEffect(() => {
+    if (!session || !profil) return
+    // Un nouveau candidat complète son profil en 3 petites questions (qu'il peut passer).
+    if (nouveau.current && profil.role === 'candidat') nav(`/bienvenue${params.get('retour') ? `?retour=${encodeURIComponent(params.get('retour')!)}` : ''}`, { replace: true })
+    else nav(retourApres(profil.role, params.get('retour')), { replace: true })
+  }, [session, profil, nav, params])
 
   const valider = async (e: FormEvent) => {
     e.preventDefault()
-    if (!accord) return toast('Merci d’accepter la politique de données personnelles.', 'erreur')
+    if (!accord) return toast('Cochez la case pour accepter la protection de vos données.', 'erreur')
     setEnvoi(true)
+    nouveau.current = true
     const { data, error } = await supabase.auth.signUp({
-      email: f.email.trim(), password: f.mdp,
+      email: f.email.trim().toLowerCase(), password: f.mdp,
       options: {
         emailRedirectTo: `${window.location.origin}${import.meta.env.BASE_URL}connexion`,
-        data: { app: 'emploi', role: type, consentement: true, nom: f.nom.trim(), telephone: f.telephone.trim(), pays: f.pays },
+        data: { app: 'emploi', role: type, consentement: true, nom: f.nom.trim().replace(/\s+/g, ' '), telephone: f.telephone.trim(), pays: f.pays },
       },
     })
     setEnvoi(false)
-    if (error) return toast(messageErreur(error), 'erreur')
+    if (error) { nouveau.current = false; return toast(messageErreur(error), 'erreur') }
+    try { localStorage.removeItem(BROUILLON) } catch { /* rien */ }
     if (!data.session) setAConfirmer(true)
     else toast('Bienvenue sur Elite Emploi !')
   }
@@ -93,10 +112,13 @@ export function Inscription() {
   )
 
   const champ = (cle: keyof typeof f) => ({ value: f[cle], onChange: (e: { target: { value: string } }) => setF({ ...f, [cle]: e.target.value }) })
+  const candidat = type === 'candidat'
 
   return (
-    <div className="conteneur py-12 md:py-16 max-w-lg">
+    <div className="conteneur py-10 md:py-16 max-w-lg">
+      {candidat && <><div className="mb-2 text-sm text-slate-500">Étape 1 sur 4 · votre compte (1 minute)</div><div className="mb-6 h-2 rounded-full bg-slate-100 overflow-hidden"><div className="h-full w-1/4 bg-rouge-500" /></div></>}
       <h1 className="text-3xl font-extrabold text-encre-800">Créer un compte</h1>
+      {candidat && <p className="mt-1 text-slate-500">4 informations suffisent. Le reste peut attendre.</p>}
       <div className="mt-6 grid grid-cols-2 gap-2">
         {([['candidat', 'Je cherche un emploi', UserRound], ['entreprise', 'Je recrute', Building2]] as const).map(([v, l, I]) => (
           <button key={v} type="button" onClick={() => setType(v)}
@@ -106,20 +128,25 @@ export function Inscription() {
         ))}
       </div>
       <form onSubmit={valider} className="carte mt-4 p-6 space-y-4">
-        <div><label className="etiquette" htmlFor="nom">{type === 'candidat' ? 'Prénom et nom' : 'Votre nom (contact)'}</label><input id="nom" required className="champ" {...champ('nom')} /></div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div><label className="etiquette" htmlFor="tel">Téléphone / WhatsApp</label><input id="tel" type="tel" className="champ" placeholder="+242 …" {...champ('telephone')} /></div>
-          <div><label className="etiquette" htmlFor="pays">Pays</label>
-            <select id="pays" className="champ" {...champ('pays')}><option value="CG">🇨🇬 Congo</option><option value="FR">🇫🇷 France</option></select>
-          </div>
+        <div><label className="etiquette" htmlFor="nom">{candidat ? 'Prénom et nom' : 'Votre nom (contact)'}</label><input id="nom" required autoComplete="name" className="champ" {...champ('nom')} /></div>
+        <div><label className="etiquette" htmlFor="tel">Numéro WhatsApp <span className="font-normal text-slate-400">(conseillé : c’est là qu’on vous appelle)</span></label><input id="tel" type="tel" inputMode="tel" autoComplete="tel" className="champ" placeholder={f.pays === 'FR' ? '+33 6 …' : '+242 06 …'} {...champ('telephone')} /></div>
+        <div><label className="etiquette" htmlFor="email">E-mail</label><input id="email" type="email" inputMode="email" required autoComplete="email" autoCapitalize="none" className="champ" {...champ('email')} /></div>
+        <div>
+          <label className="etiquette" htmlFor="mdp">Mot de passe (8 caractères minimum)</label>
+          <div className="relative"><input id="mdp" type={voirMdp ? 'text' : 'password'} required minLength={8} autoComplete="new-password" className="champ pr-20" {...champ('mdp')} />
+            <button type="button" onClick={() => setVoirMdp(!voirMdp)} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg px-2 py-1 text-xs font-semibold text-slate-500 hover:bg-slate-100">{voirMdp ? 'Cacher' : 'Voir'}</button></div>
         </div>
-        <div><label className="etiquette" htmlFor="email">E-mail</label><input id="email" type="email" required autoComplete="email" className="champ" {...champ('email')} /></div>
-        <div><label className="etiquette" htmlFor="mdp">Mot de passe (8 caractères minimum)</label><input id="mdp" type="password" required minLength={8} autoComplete="new-password" className="champ" {...champ('mdp')} /></div>
+        <div className="text-sm text-slate-500">
+          {changerPays ? (
+            <select className="champ" aria-label="Pays" {...champ('pays')}><option value="CG">🇨🇬 Congo</option><option value="FR">🇫🇷 France</option></select>
+          ) : <>Pays : <b className="text-encre-800">{f.pays === 'FR' ? '🇫🇷 France' : '🇨🇬 Congo'}</b> · <button type="button" className="underline" onClick={() => setChangerPays(true)}>changer</button></>}
+        </div>
         <label className="flex items-start gap-2 text-sm text-slate-600">
           <input type="checkbox" className="mt-1" checked={accord} onChange={(e) => setAccord(e.target.checked)} />
-          <span>J’accepte qu’Agence Elite conserve mes informations{type === 'candidat' ? ' et mon CV pour me proposer des emplois et les transmettre aux recruteurs' : ''}, et j’accepte les <Link to={type === 'candidat' ? '/cgu' : '/conditions-recruteurs'} className="underline" target="_blank">conditions {type === 'candidat' ? 'd’utilisation' : 'des recruteurs'}</Link> et la <Link to="/confidentialite" className="underline" target="_blank">politique de protection des données</Link>.</span>
+          <span>J’accepte qu’Agence Elite garde mes informations{candidat ? ' et mon CV pour me proposer des emplois et présenter mon profil aux entreprises' : ''}. J’accepte les <Link to={candidat ? '/cgu' : '/conditions-recruteurs'} className="underline" target="_blank">conditions {candidat ? 'd’utilisation' : 'des recruteurs'}</Link> et la <Link to="/confidentialite" className="underline" target="_blank">protection des données</Link>.</span>
         </label>
-        <button className="btn-primaire w-full" disabled={envoi}>{envoi ? 'Création…' : 'Créer mon compte'}</button>
+        <button className="btn-primaire w-full py-3" disabled={envoi}>{envoi ? 'Création…' : candidat ? 'Créer mon compte et continuer' : 'Créer mon compte'}</button>
+        {candidat && <p className="text-center text-xs text-slate-500">Ensuite : 3 petites questions et votre CV. Vous pouvez les passer et revenir plus tard.</p>}
       </form>
       <p className="mt-6 text-center text-sm text-slate-600">Déjà inscrit ? <Link to="/connexion" className="font-semibold text-rouge-600">Se connecter</Link></p>
     </div>

@@ -1,13 +1,24 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Briefcase, Building2, CheckCircle2, ClipboardCheck, Download, Plus, Search, Send, ShieldCheck, Users, Wallet, XCircle } from 'lucide-react'
-import { Chargement, Compteur, DetailScore, EnTete, Fenetre, Pastille, PastilleScore, Vide, type Score } from '../../components/ui'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { BarChart3, Briefcase, Building2, CalendarClock, CheckCircle2, ClipboardCheck, ClipboardList, Download, FolderOpen, Inbox, LayoutDashboard, ListTodo, Plus, Search, Send, Settings, ShieldCheck, Users, Wallet, XCircle } from 'lucide-react'
+import { Chargement, Compteur, DetailScore, Fenetre, Pastille, PastilleScore, Vide, type Score } from '../../components/ui'
 import { FormulaireOffre, type OffreEdition } from '../../components/FormulaireOffre'
 import { useApp } from '../../lib/contexte'
 import { BUCKET_CV, messageErreur, supabase } from '../../lib/supabase'
 import { CONTRATS, PAIEMENTS, DECISIONS, PAYS, PRIX_CV, STATUTS_CANDIDATURE, STATUTS_OFFRE, argent, dateCourte, depuis, type Pays, type Test } from '../../lib/donnees'
+import { FournisseurOps, enRetard, useOps } from './ops/donnees'
+import Centre from './ops/Centre'
+import CandidatsOps, { type FiltresCandidats } from './ops/Candidats'
+import FicheCandidat from './ops/FicheCandidat'
+import EntreprisesOps, { FicheEntreprise } from './ops/Entreprises'
+import Besoins from './ops/Besoins'
+import Presentations, { ListeEntretiens } from './ops/Presentations'
+import Dossiers from './ops/Dossiers'
+import Taches from './ops/Taches'
+import Rapports from './ops/Rapports'
+import Reglages from './ops/Reglages'
+import { Bulle } from './ops/ui'
 
-type Onglet = 'bord' | 'candidatures' | 'offres' | 'entreprises' | 'ventes' | 'tests'
 type EntrepriseA = { id: string; nom: string; secteur: string | null; pays: Pays | null; ville: string | null; site_web: string | null; description: string | null; statut: string; cree_le: string }
 type CandidatureA = {
   id: string; cree_le: string; statut: string; note_admin: string | null; message: string | null; offre_id: string; offre_titre: string
@@ -17,25 +28,73 @@ type CandidatureA = {
 }
 type EnvoiA = { id: string; prix: number; devise: string; statut_paiement: string; decision_entreprise: string; envoye_le: string; entreprise: { nom: string } | null; candidature: { candidat: { profil: { nom: string } | null } | null; offre: { titre: string } | null } | null }
 
-const ONGLETS: [Onglet, string, typeof Users][] = [
-  ['bord', 'Tableau de bord', ShieldCheck], ['candidatures', 'Candidatures', Users], ['offres', 'Offres', Briefcase],
-  ['entreprises', 'Entreprises', Building2], ['ventes', 'CV vendus', Wallet], ['tests', 'Tests', ClipboardCheck],
+type Vue = 'centre' | 'candidats' | 'entretiens' | 'entreprises' | 'besoins' | 'presentations' | 'dossiers' | 'taches' | 'rapports'
+  | 'candidatures' | 'offres' | 'ventes' | 'tests' | 'reglages'
+
+const MENU: { titre: string; vues: [Vue, string, typeof Users][] }[] = [
+  { titre: 'Pilotage', vues: [['centre', 'Centre de travail', LayoutDashboard], ['taches', 'Tâches', ListTodo], ['rapports', 'Rapports', BarChart3]] },
+  { titre: 'Candidats', vues: [['candidats', 'Candidats', Users], ['candidatures', 'Candidatures aux offres', Inbox], ['entretiens', 'Entretiens', CalendarClock], ['tests', 'Tests', ClipboardCheck]] },
+  { titre: 'Clients', vues: [['entreprises', 'Entreprises', Building2], ['besoins', 'Besoins en personnel', ClipboardList], ['presentations', 'Présentations', Send]] },
+  { titre: 'Recrutement', vues: [['dossiers', 'Dossiers et intégration', FolderOpen]] },
+  { titre: 'Site', vues: [['offres', 'Offres d’emploi', Briefcase], ['ventes', 'CV vendus', Wallet], ['reglages', 'Réglages', Settings]] },
 ]
 
 export default function Admin() {
-  const [onglet, setOnglet] = useState<Onglet>('bord')
+  return <FournisseurOps><Espace /></FournisseurOps>
+}
+
+function Espace() {
+  const [params, setParams] = useSearchParams()
+  const vue = (params.get('vue') as Vue) || 'centre'
+  const [filtres, setFiltres] = useState<FiltresCandidats>({})
+  const ops = useOps()
+  const aller = (v: string, f?: FiltresCandidats) => { setFiltres(f ?? {}); setParams(v === 'centre' ? {} : { vue: v }); window.scrollTo({ top: 0 }) }
+  const compteurs = useMemo<Partial<Record<Vue, [number, boolean?]>>>(() => ({
+    centre: [ops.candidats.filter((c) => enRetard(c, ops.etape(c.etape))).length, true],
+    taches: [ops.taches.filter((t) => t.statut === 'a_faire' && t.echeance && new Date(t.echeance).getTime() < Date.now()).length, true],
+    entretiens: [ops.entretiens.filter((e) => e.statut === 'prevu' && new Date(e.debut).getTime() > Date.now()).length],
+    besoins: [ops.besoins.filter((b) => ['ouvert', 'en_cours'].includes(b.statut)).length],
+    presentations: [ops.presentations.filter((p) => ['envoyee', 'consultee', 'attente', 'entretien_demande'].includes(p.statut)).length],
+    dossiers: [ops.pieces.filter((p) => p.statut === 'deposee').length, true],
+    entreprises: [ops.entreprises.filter((e) => e.statut === 'en_attente').length, true],
+    candidats: [ops.candidats.length],
+  }), [ops])
+  const titre = MENU.flatMap((m) => m.vues).find(([k]) => k === vue)?.[1] ?? ''
+  let contenu: ReactNode
+  if (!ops.pret) contenu = <Chargement texte="Chargement des dossiers…" />
+  else contenu = {
+    centre: <Centre aller={aller} />, candidats: <CandidatsOps key={JSON.stringify(filtres)} filtresInitiaux={filtres} />, entretiens: <ListeEntretiens />,
+    entreprises: <EntreprisesOps />, besoins: <Besoins />, presentations: <Presentations />, dossiers: <Dossiers />, taches: <Taches />, rapports: <Rapports />,
+    candidatures: <Candidatures />, offres: <OffresAdmin />, ventes: <><TableauDeBord /><div className="h-6" /><Ventes /></>, tests: <TestsAdmin />, reglages: <Reglages />,
+  }[vue]
   return (
-    <div className="conteneur py-8">
-      <EnTete titre="Administration" sousTitre="Elite Emploi" icone={<ShieldCheck />} couleur="rose" />
-      <div className="flex gap-1 overflow-x-auto rounded-2xl bg-slate-100 p-1 mb-6">
-        {ONGLETS.map(([k, l, I]) => <button key={k} onClick={() => setOnglet(k)} className={`onglet inline-flex items-center gap-1.5 ${onglet === k ? 'onglet-actif' : 'onglet-inactif'}`}><I size={15} />{l}</button>)}
-      </div>
-      {onglet === 'bord' && <TableauDeBord aller={setOnglet} />}
-      {onglet === 'candidatures' && <Candidatures />}
-      {onglet === 'offres' && <OffresAdmin />}
-      {onglet === 'entreprises' && <Entreprises />}
-      {onglet === 'ventes' && <Ventes />}
-      {onglet === 'tests' && <TestsAdmin />}
+    <div className="mx-auto w-full max-w-[1400px] px-3 md:px-6 py-6 lg:grid lg:grid-cols-[230px_1fr] lg:gap-6">
+      <nav aria-label="Menu recruteur" className="mb-4 lg:mb-0">
+        <div className="lg:sticky lg:top-24">
+          <div className="mb-3 hidden lg:flex items-center gap-2 px-2"><ShieldCheck size={18} className="text-rouge-600" /><span className="font-extrabold text-encre-900">Elite Emploi · Recrutement</span></div>
+          <div className="flex gap-1 overflow-x-auto rounded-2xl bg-slate-100 p-1 lg:flex-col lg:overflow-visible lg:bg-transparent lg:p-0">
+            {MENU.map((m) => (
+              <div key={m.titre} className="contents lg:block lg:mb-3">
+                <div className="hidden lg:block px-2 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">{m.titre}</div>
+                {m.vues.map(([k, l, I]) => {
+                  const [n, alerte] = compteurs[k] ?? [0]
+                  return (
+                    <button key={k} onClick={() => aller(k)} className={`flex w-full items-center gap-2 whitespace-nowrap rounded-xl px-3 py-2 text-sm font-semibold transition ${vue === k ? 'bg-encre-800 text-white' : 'text-slate-600 hover:bg-white'}`}>
+                      <I size={16} />{l}<Bulle n={n} alerte={alerte} />
+                    </button>
+                  )
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+      </nav>
+      <main className="min-w-0">
+        <h1 className="mb-4 text-2xl md:text-3xl font-extrabold text-encre-900 tracking-tight">{titre}</h1>
+        {contenu}
+      </main>
+      <FicheCandidat />
+      <FicheEntreprise />
     </div>
   )
 }
@@ -46,7 +105,12 @@ const voirCv = async (chemin: string, toast: (t: string, ty?: 'ok' | 'erreur') =
   window.open(data.signedUrl, '_blank', 'noopener')
 }
 
-function TableauDeBord({ aller }: { aller: (o: Onglet) => void }) {
+type Onglet = Vue
+
+/** Résumé du site (offres, CV vendus, revenus). */
+function TableauDeBord() {
+  const [, setParams] = useSearchParams()
+  const aller = (o: Onglet) => setParams({ vue: o })
   const [c, setC] = useState<Record<string, number> | null>(null)
   const [revenus, setRevenus] = useState<{ devise: string; paye: number; attente: number }[]>([])
   useEffect(() => {
@@ -292,38 +356,6 @@ function OffresAdmin() {
         )}
       </Fenetre>
     </>
-  )
-}
-
-function Entreprises() {
-  const { toast } = useApp()
-  const [liste, setListe] = useState<EntrepriseA[] | null>(null)
-  const charger = useCallback(() => { supabase.from('emploi_entreprises').select('*').order('cree_le', { ascending: false }).then(({ data }) => setListe((data as EntrepriseA[]) ?? [])) }, [])
-  useEffect(() => { charger() }, [charger])
-  const statut = async (id: string, s: string) => {
-    const { error } = await supabase.from('emploi_entreprises').update({ statut: s }).eq('id', id)
-    if (error) return toast(messageErreur(error), 'erreur')
-    charger()
-  }
-  if (!liste) return <Chargement />
-  if (liste.length === 0) return <Vide texte="Aucune entreprise inscrite pour l’instant." />
-  return (
-    <div className="grid gap-4 md:grid-cols-2">
-      {liste.map((e) => (
-        <div key={e.id} className="carte p-5">
-          <div className="flex items-start justify-between gap-2">
-            <div><h3 className="font-bold text-encre-800">{e.nom}</h3><p className="text-sm text-slate-500">{e.secteur ?? 'Secteur ?'} · {e.ville ?? '?'}{e.pays ? `, ${PAYS[e.pays].nom}` : ''}</p></div>
-            <Pastille couleur={e.statut === 'validee' ? 'emerald' : e.statut === 'refusee' ? 'rose' : 'amber'}>{e.statut === 'validee' ? 'Validée' : e.statut === 'refusee' ? 'Refusée' : 'À valider'}</Pastille>
-          </div>
-          {e.description && <p className="mt-2 text-sm text-slate-600 line-clamp-3">{e.description}</p>}
-          {e.site_web && <a href={e.site_web} target="_blank" rel="noreferrer noopener" className="mt-1 block text-sm text-rouge-600 underline truncate">{e.site_web}</a>}
-          <div className="mt-4 flex gap-2">
-            {e.statut !== 'validee' && <button className="btn-primaire py-1.5" onClick={() => statut(e.id, 'validee')}><CheckCircle2 size={15} />Valider</button>}
-            {e.statut !== 'refusee' && <button className="btn-danger py-1.5" onClick={() => statut(e.id, 'refusee')}><XCircle size={15} />Refuser</button>}
-          </div>
-        </div>
-      ))}
-    </div>
   )
 }
 
